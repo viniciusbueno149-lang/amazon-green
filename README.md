@@ -49,42 +49,6 @@ O script solicitará a URL do seu repositório no GitHub (ex: `https://github.co
 
 ---
 
-### Opção 2: Passo a Passo no Terminal
-
-1. **Crie um repositório vazio no GitHub**:
-   - Acesse [github.com/new](https://github.com/new)
-   - Nome do repositório: `amazon-green`
-   - Deixe **desmarcada** a opção "Add a README file" (já temos o README pronto)
-   - Clique em **Create repository**
-
-2. **No Terminal (PowerShell ou Git Bash) na pasta do projeto**:
-   ```bash
-   cd C:\Users\Vinicius.santos\.gemini\antigravity\scratch\amazon-green
-
-   # Adicionar o repositório remoto (substitua SEU_USUARIO pelo seu usuário do GitHub)
-   git remote add origin https://github.com/SEU_USUARIO/amazon-green.git
-
-   # Enviar os arquivos para o GitHub
-   git push -u origin main
-   ```
-
----
-
-## 🌐 Como Ativar o Site no GitHub Pages (Hospedagem Gratuita)
-
-Depois de enviar o projeto para o GitHub:
-1. Acesse o seu repositório no GitHub: `https://github.com/SEU_USUARIO/amazon-green`
-2. Clique na aba **Settings** (Configurações)
-3. No menu lateral esquerdo, clique em **Pages**
-4. Em **Build and deployment > Branch**, selecione:
-   - Branch: `main`
-   - Pasta: `/ (root)`
-   - Clique em **Save**
-5. Em cerca de 1 a 2 minutos, seu aplicativo estará online gratuitamente no endereço:
-   `https://SEU_USUARIO.github.io/amazon-green/`
-
----
-
 ## 🛠️ Tecnologias Utilizadas
 
 - **HTML5 & CSS3 Moderno** (Variáveis CSS, CSS Grid, Flexbox, Glassmorphism)
