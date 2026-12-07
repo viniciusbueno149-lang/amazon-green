@@ -1,0 +1,20 @@
+{
+  "name": "amazon-green",
+  "version": "2.0.0",
+  "description": "Plataforma de inteligencia climatica, US EPA AQI e silvicultura urbana para os 63 bairros de Manaus, AM.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "deploy:github": "powershell -NoProfile -ExecutionPolicy Bypass -File ./deploy-github.ps1"
+  },
+  "keywords": [
+    "manaus",
+    "amazonas",
+    "air-quality",
+    "us-aqi",
+    "reforestation",
+    "leaflet",
+    "open-meteo"
+  ],
+  "license": "MIT"
+}

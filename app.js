@@ -14,30 +14,74 @@ class AmazonGreenApp {
     this.map = null;
     this.markersGroup = null;
     this.liveWeather = null;
+    this.heroBairroIndex = Math.max(0, BAIRROS_MANAUS.findIndex(b => b.nome === 'Centro'));
+    this.scanBairroIndex = Math.max(0, BAIRROS_MANAUS.findIndex(b => b.nome === 'Adrianópolis'));
+    this.displayedHeroBairro = null;
+    this.displayedScanBairro = null;
+    this.currentChartMode = 'aqi';
+    this.currentMapFilter = 'all';
   }
 
   async init() {
+    this.renderAirDeepPanel();
     this.renderMetricsRow();
     this.renderGauge();
     this.renderDistribution();
+    this.renderFeaturedTrio();
+    this.syncStatementTickers();
     this.renderZonalArchitecture();
     this.renderTerritorios();
     this.renderSilvicultura();
     this.setupEventListeners();
-    this.initFluidCanvas();
+
+    // Initialize 3D Topographic Sliced Digital Trees (Hero + Scanner)
+    if (window.DigitalTree3D) {
+      this.heroTree = new DigitalTree3D('ambient-canvas', { variant: 'hero', initialAngle: 0.35 });
+      this.scannerTree = new DigitalTree3D('scanner-tree-canvas', { variant: 'scanner', initialAngle: 2.1 });
+    }
+
+    // Initialize Spade scroll-reveal & odometer counters
+    if (window.SpadeMotion) {
+      SpadeMotion.initScrollReveals();
+    }
+
+    // Start live cycling telemetry around both 3D Digital Trees
+    this.startLiveTreeTelemetryCycle();
+
+    // Initialize Map immediately (never blocked by network telemetry)
+    this.initMap();
 
     // Fetch live meteorological telemetry
     await this.loadTelemetry();
+  }
 
-    // Initialize Map with CartoDB Dark Matter
-    this.initMap();
+  syncStatementTickers() {
+    const b1 = BAIRROS_MANAUS.find(x => x.nome === 'Distrito Industrial II');
+    const b2 = BAIRROS_MANAUS.find(x => x.nome === 'Tarumã');
+    const el1 = document.getElementById('stmt-ticker-1');
+    const el2 = document.getElementById('stmt-ticker-2');
+    if (el1 && b1) el1.textContent = `IQA ${b1.iqa}`;
+    if (el2 && b2) el2.textContent = `IQA ${b2.iqa}`;
   }
 
   // ============================================================
-  // NAVIGATION & VIEW SWITCHER
+  // NAVIGATION & VIEW SWITCHER (with Spade Progress Curtain)
   // ============================================================
   switchView(viewName) {
     this.currentView = viewName;
+
+    const bar = document.getElementById('view-transition-bar');
+    if (bar) {
+      bar.style.width = '0%';
+      bar.classList.add('is-running');
+      requestAnimationFrame(() => {
+        bar.style.width = '100%';
+      });
+      setTimeout(() => {
+        bar.classList.remove('is-running');
+        bar.style.width = '0%';
+      }, 420);
+    }
     
     document.querySelectorAll('.view-panel').forEach(panel => {
       panel.classList.remove('active');
@@ -53,20 +97,110 @@ class AmazonGreenApp {
     if (viewName === 'cartografia' && this.map) {
       setTimeout(() => {
         this.map.invalidateSize();
-      }, 100);
+      }, 120);
+    } else if (viewName === 'overview') {
+      requestAnimationFrame(() => {
+        if (this.heroTree) this.heroTree.resize();
+        if (this.scannerTree) this.scannerTree.resize();
+        this.renderTimeseriesChart(this.currentChartMode);
+      });
     }
 
-    if (viewName !== 'overview') {
-      const wrapper = document.querySelector('.content-wrapper');
-      if (wrapper) {
-        window.scrollTo({
-          top: wrapper.offsetTop - 80,
-          behavior: 'smooth'
-        });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  openCurrentHeroBairro() {
+    const b = this.displayedHeroBairro || BAIRROS_MANAUS[0];
+    if (b) this.openBairroModal(b.nome);
+  }
+
+  openCurrentScanBairro() {
+    const b = this.displayedScanBairro || BAIRROS_MANAUS[0];
+    if (b) this.openBairroModal(b.nome);
+  }
+
+  startLiveTreeTelemetryCycle() {
+    const updateHeroAndScan = () => {
+      const hb = BAIRROS_MANAUS[this.heroBairroIndex % BAIRROS_MANAUS.length];
+      const sb = BAIRROS_MANAUS[this.scanBairroIndex % BAIRROS_MANAUS.length];
+      this.displayedHeroBairro = hb;
+      this.displayedScanBairro = sb;
+
+      const setTxt = (id, txt) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = txt;
+      };
+
+      if (hb) {
+        const codeNum = String(100000 + this.heroBairroIndex * 137).slice(-6);
+        setTxt('hero-sensor-id', `AMZ-MAO-${codeNum}`);
+        const locEl = document.getElementById('hero-sensor-loc');
+        if (locEl) {
+          locEl.innerHTML = `${escapeHtml(hb.nome.toUpperCase())} · ${escapeHtml(hb.zona.toUpperCase())}<br>MANAUS, AM — BRASIL<br>(${hb.lat.toFixed(4)}, ${hb.lng.toFixed(4)})`;
+        }
+        setTxt('hero-card-bairro', `${hb.nome} · ${hb.zona.replace('Zona ', '')}`);
+        setTxt('hero-card-meta', `IQA ${hb.iqa} (${hb.classificacao}) · ${hb.temperatura}°C · ${hb.umidade}%`);
+        const treesEl = document.getElementById('hero-card-trees');
+        if (treesEl && window.SpadeMotion) {
+          treesEl.dataset.count = hb.arvoresNecessarias;
+          treesEl.dataset.prefix = '+';
+          SpadeMotion.animateValue(treesEl);
+        }
       }
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+
+      if (sb) {
+        setTxt('scan-bairro', sb.nome);
+        setTxt('scan-zona', sb.zona);
+        setTxt('scan-temp', `${sb.temperatura}°C`);
+        setTxt('scan-umid', `${sb.umidade}%`);
+        setTxt('scan-copa', `${sb.coberturaVegetal}%`);
+        setTxt('scan-lat', sb.lat.toFixed(4));
+        setTxt('scan-lng', sb.lng.toFixed(4));
+        setTxt('scan-iqa', `${sb.iqa} · ${sb.classificacao}`);
+        setTxt('scan-card-title', `${sb.nome} (${sb.zona.replace('Zona ', '')})`);
+        setTxt('scan-card-sub', `Cobertura atual ${sb.coberturaVegetal}% · Uso ${sb.tipo}`);
+        const scanTreesEl = document.getElementById('scan-card-trees');
+        if (scanTreesEl && window.SpadeMotion) {
+          scanTreesEl.dataset.count = sb.arvoresNecessarias;
+          scanTreesEl.dataset.prefix = '+';
+          scanTreesEl.dataset.suffix = ' mudas';
+          SpadeMotion.animateValue(scanTreesEl);
+        }
+      }
+
+      this.heroBairroIndex = (this.heroBairroIndex + 5) % BAIRROS_MANAUS.length;
+      this.scanBairroIndex = (this.scanBairroIndex + 7) % BAIRROS_MANAUS.length;
+    };
+
+    updateHeroAndScan();
+    setInterval(updateHeroAndScan, 3600);
+  }
+
+  renderFeaturedTrio() {
+    const container = document.getElementById('featured-trio-cards');
+    if (!container) return;
+    const picks = [
+      BAIRROS_MANAUS.find(b => b.nome === 'Cidade Nova') || BAIRROS_MANAUS[0],
+      BAIRROS_MANAUS.find(b => b.nome === 'Distrito Industrial I') || BAIRROS_MANAUS[1],
+      BAIRROS_MANAUS.find(b => b.nome === 'Centro') || BAIRROS_MANAUS[2],
+    ];
+
+    container.innerHTML = picks.map((b, idx) => `
+      <div class="trio-pair-card ${idx === 1 ? 'highlighted' : ''}" onclick="app.openBairroModal('${b.nome}')">
+        <span class="trio-zone-chip">${b.zona}</span>
+        <div class="trio-top">
+          <div>
+            <div class="trio-name">${b.nome}</div>
+            <div class="trio-coords">${b.temperatura}°C · ${b.umidade}% umid · (${b.lat.toFixed(3)}, ${b.lng.toFixed(3)})</div>
+          </div>
+          <div class="trio-iqa" style="color: ${b.classificacaoObj.color};">IQA ${b.iqa}</div>
+        </div>
+        <div class="trio-bottom">
+          <span>🌳 Meta de Plantio</span>
+          <span class="trio-trees-val" data-count="${b.arvoresNecessarias}" data-prefix="+" data-suffix=" mudas">+${this.formatNumber(b.arvoresNecessarias)} mudas</span>
+        </div>
+      </div>
+    `).join('');
   }
 
   setupEventListeners() {
@@ -125,149 +259,245 @@ class AmazonGreenApp {
 
       setVal('tele-source', this.liveWeather.origem);
       setVal('tele-temp', `${this.liveWeather.temperatura}°C`);
+      setVal('tele-temp80', `${this.liveWeather.temp80m ?? '--'}°C`);
+      setVal('tele-gradient', `${this.liveWeather.gradienteVertical ?? '--'}°C`);
       setVal('tele-feels', `${this.liveWeather.sensacaoTermica}°C`);
       setVal('tele-humidity', `${this.liveWeather.umidade}%`);
       setVal('tele-wind', `${this.liveWeather.ventoKmH} km/h`);
+      setVal('tele-vis', `${this.liveWeather.visibilidadeKm ?? '--'} km`);
 
       const kicker = document.getElementById('live-weather-kicker');
       if (kicker) {
-        kicker.textContent = `Manaus agora: ${this.liveWeather.temperatura}°C (${this.liveWeather.umidade}% umidade)`;
+        const pp = this.liveWeather.principalPoluente;
+        const ppStr = pp ? ` · Poluente: ${pp.codigo} (${pp.valor} ${pp.unidade})` : '';
+        const usLbl = this.liveWeather.classificacaoObj?.usLabel || this.liveWeather.classificacao;
+        kicker.textContent = `MANAUS AGORA: ${this.liveWeather.temperatura}°C · ${this.liveWeather.umidade}% UMID · US AQI ${this.liveWeather.iqa} (${usLbl})${ppStr}`;
       }
+
+      // Refresh all city-wide components with live-calibrated 63-bairro data
+      this.stats = getEstatisticasGerais();
+      this.zonaRanking = getRankingZonas();
+      this.renderAirDeepPanel();
+      this.renderMetricsRow();
+      this.renderGauge();
+      this.renderDistribution();
+      this.renderFeaturedTrio();
+      this.syncStatementTickers();
+      this.renderZonalArchitecture();
+      this.filterBairros();
+      this.renderSilvicultura();
+      this.renderMapMarkers(this.currentMapFilter || 'all');
+      this.renderTimeseriesChart(this.currentChartMode);
     } catch (err) {
       console.warn("Telemetria:", err);
     }
   }
 
-  // ============================================================
-  // DANTORA FLUID PARTICLE STREAM
-  // Swirling particle flow simulating Amazon vapor & river current
-  // ============================================================
-  initFluidCanvas() {
-    const canvas = document.getElementById('ambient-canvas');
+  renderAirDeepPanel() {
+    const container = document.getElementById('air-deep-panel');
+    if (!container) return;
+
+    const w = this.liveWeather || BAIRROS_MANAUS[0];
+    const pol = w.poluentes || {};
+    const sub = w.subIndices || { pm25: w.iqa, pm10: 15, o3: 28, no2: 4, so2: 2, co: 3 };
+    const pp = w.principalPoluente || { codigo: 'PM2.5', valor: pol.pm25 || 11.1, unidade: 'µg/m³', multiploOms: 2.2 };
+    const cls = w.classificacaoObj || CLASSIFICACAO_AR[3];
+    const isDarkBg = w.iqa > 100;
+    const bannerTextColor = isDarkBg ? '#FFFFFF' : '#111710';
+    const windStr = this.liveWeather ? `${this.liveWeather.ventoKmH} km/h` : '9.5 km/h';
+
+    const pillColor = (aqi) => {
+      if (aqi <= 50) return '#57cc99';
+      if (aqi <= 100) return '#E5B82E';
+      if (aqi <= 150) return '#ef476f';
+      return '#ff6b6b';
+    };
+
+    container.innerHTML = `
+      <div class="iqair-master-card">
+        <div class="iqair-banner-top" style="background: ${cls.color}; color: ${bannerTextColor};">
+          <div class="iqair-score-row">
+            <div class="iqair-score-left">
+              <div class="iqair-box-badge">
+                <div class="iqair-box-num">${w.iqa}</div>
+                <div class="iqair-box-unit">US AQI*</div>
+              </div>
+              <div>
+                <div class="iqair-status-title">${cls.usLabel || cls.label}</div>
+                <div class="iqair-status-sub">Grau local: ${cls.label} · EAQI Europeu: ${w.europeanAqi ?? '--'}</div>
+              </div>
+            </div>
+            <div style="font-family: var(--font-mono); font-size: 0.72rem; font-weight: 800; padding: 5px 10px; border-radius: 4px; background: rgba(0,0,0,0.12);">
+              ${pp.multiploOms}× OMS
+            </div>
+          </div>
+          <div class="iqair-main-pollutant-row">
+            <span>Principal poluente: <strong>${pp.codigo}</strong></span>
+            <span style="font-family: var(--font-mono); font-weight: 800;">${pp.valor} ${pp.unidade}</span>
+          </div>
+        </div>
+        <div class="iqair-weather-strip">
+          <span>🌡️ ${w.temperatura}°C</span>
+          <span>💨 ${windStr}</span>
+          <span>💧 ${w.umidade}%</span>
+          <span>☀️ UV ${pol.uvIndex ?? '2.1'}</span>
+          <span>🌫️ AOD ${pol.aod ?? '0.45'}</span>
+        </div>
+      </div>
+
+      <div class="subindices-matrix-card">
+        <div class="subindices-header">
+          <span>▶ DECOMPOSIÇÃO DE POLUENTES &amp; SUB-ÍNDICES EPA</span>
+          <span style="color: #A4B29F;">CAMS + OPENWEATHER</span>
+        </div>
+        <div class="subindices-grid">
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>PM2.5</span><span class="subindex-aqi-pill" style="background:${pillColor(sub.pm25)};">AQI ${sub.pm25}</span></div>
+            <div class="subindex-conc">${pol.pm25} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>PM10</span><span class="subindex-aqi-pill" style="background:${pillColor(sub.pm10)};">AQI ${sub.pm10}</span></div>
+            <div class="subindex-conc">${pol.pm10} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>O₃</span><span class="subindex-aqi-pill" style="background:${pillColor(sub.o3)};">AQI ${sub.o3}</span></div>
+            <div class="subindex-conc">${pol.o3} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>NO₂</span><span class="subindex-aqi-pill" style="background:${pillColor(sub.no2)};">AQI ${sub.no2}</span></div>
+            <div class="subindex-conc">${pol.no2} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>SO₂</span><span class="subindex-aqi-pill" style="background:${pillColor(sub.so2)};">AQI ${sub.so2}</span></div>
+            <div class="subindex-conc">${pol.so2} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>CO</span><span class="subindex-aqi-pill" style="background:${pillColor(sub.co)};">AQI ${sub.co}</span></div>
+            <div class="subindex-conc">${pol.coUg ?? Math.round((pol.co || 0.2) * 1145)} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>NO / NH₃</span><span style="color:#9CE85A;">TRAÇO</span></div>
+            <div class="subindex-conc">${pol.no ?? 0.03}/${pol.nh3 ?? 0.02} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+          <div class="subindex-tile">
+            <div class="subindex-top"><span>POEIRA</span><span style="color:#9CE85A;">SAT</span></div>
+            <div class="subindex-conc">${pol.dust ?? 0} <span class="subindex-unit">µg/m³</span></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  setChartMode(mode) {
+    this.currentChartMode = mode;
+    document.querySelectorAll('#overview-chart-tabs .seg-btn').forEach(btn => {
+      btn.classList.remove('active');
+    });
+    const activeBtn = document.getElementById(`chart-tab-${mode}`);
+    if (activeBtn) activeBtn.classList.add('active');
+    this.renderTimeseriesChart(mode);
+  }
+
+  renderTimeseriesChart(mode = 'aqi') {
+    const canvas = document.getElementById('weather-timeseries-chart');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const frame = canvas.parentElement;
+    const wrap = canvas.parentElement;
+    if (!wrap || wrap.clientWidth <= 24 || wrap.clientHeight <= 24) return;
+    canvas.width = wrap.clientWidth - 24;
+    canvas.height = wrap.clientHeight - 24;
 
-    let width, height;
-    let particles = [];
-    const count = 110;
-    let pointer = { x: null, y: null, radius: 120 };
+    const w = canvas.width;
+    const h = canvas.height;
 
-    const resize = () => {
-      width = canvas.width = frame.clientWidth;
-      height = canvas.height = frame.clientHeight;
-    };
-    resize();
-    window.addEventListener('resize', resize);
+    let series = [];
+    const hourly = this.liveWeather && this.liveWeather.hourly;
+    const hourlyAir = this.liveWeather && this.liveWeather.hourlyAir;
 
-    frame.addEventListener('mousemove', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      pointer.x = e.clientX - rect.left;
-      pointer.y = e.clientY - rect.top;
-    });
+    if (hourlyAir && mode === 'aqi' && Array.isArray(hourlyAir.us_aqi)) {
+      series = hourlyAir.us_aqi.filter(v => v != null).slice(-168);
+    } else if (hourlyAir && mode === 'pm25' && Array.isArray(hourlyAir.pm2_5)) {
+      series = hourlyAir.pm2_5.filter(v => v != null).slice(-168);
+    } else if (hourly && mode === 'temp' && Array.isArray(hourly.temperature_2m)) {
+      series = hourly.temperature_2m.filter(v => v != null).slice(-168);
+    } else if (hourly && mode === 'humid' && Array.isArray(hourly.relative_humidity_2m)) {
+      series = hourly.relative_humidity_2m.filter(v => v != null).slice(-168);
+    } else if (hourly && mode === 'vis' && Array.isArray(hourly.visibility)) {
+      series = hourly.visibility.filter(v => v != null).slice(-168).map(v => parseFloat((v / 1000).toFixed(1)));
+    }
 
-    frame.addEventListener('mouseleave', () => {
-      pointer.x = null;
-      pointer.y = null;
-    });
-
-    const palette = [
-      'rgba(10, 56, 44, 0.40)',
-      'rgba(20, 92, 71, 0.50)',
-      'rgba(46, 158, 122, 0.55)',
-      'rgba(91, 196, 160, 0.35)',
-      'rgba(212, 236, 88, 0.75)', // Electric lime accent
-    ];
-
-    class Node {
-      constructor() {
-        this.init();
-      }
-      init() {
-        this.x = Math.random() * width;
-        this.y = Math.random() * height;
-        this.size = Math.random() * 2.8 + 1.2;
-        this.vx = (Math.random() - 0.5) * 0.7 + 0.35;
-        this.vy = (Math.random() - 0.5) * 0.35;
-        this.color = palette[Math.floor(Math.random() * palette.length)];
-        this.weight = (Math.random() * 18) + 6;
-      }
-      step() {
-        this.x += this.vx;
-        this.y += this.vy;
-
-        if (this.x > width) this.x = 0;
-        if (this.x < 0) this.x = width;
-        if (this.y > height) this.y = 0;
-        if (this.y < 0) this.y = height;
-
-        if (pointer.x !== null && pointer.y !== null) {
-          const dx = pointer.x - this.x;
-          const dy = pointer.y - this.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < pointer.radius) {
-            const force = (pointer.radius - dist) / pointer.radius;
-            this.x -= (dx / dist) * force * this.weight * 0.55;
-            this.y -= (dy / dist) * force * this.weight * 0.55;
-          }
-        }
-      }
-      render() {
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-        ctx.fillStyle = this.color;
-        ctx.fill();
+    if (!series.length) {
+      const baseAqi = this.liveWeather ? this.liveWeather.iqa : 58;
+      const baseTemp = this.liveWeather ? this.liveWeather.temperatura : 30.2;
+      const baseHum = this.liveWeather ? this.liveWeather.umidade : 76;
+      for (let i = 0; i < 96; i++) {
+        const wave = Math.sin((i / 24) * Math.PI * 2);
+        if (mode === 'aqi') series.push(Math.round(baseAqi + wave * 12));
+        else if (mode === 'pm25') series.push(parseFloat((12.5 + wave * 3.8).toFixed(1)));
+        else if (mode === 'temp') series.push(parseFloat((baseTemp - 2 + wave * 3.2).toFixed(1)));
+        else if (mode === 'humid') series.push(Math.round(baseHum - wave * 12));
+        else series.push(parseFloat((11.5 - wave * 2.1).toFixed(1)));
       }
     }
 
-    for (let i = 0; i < count; i++) {
-      particles.push(new Node());
+    const highlightEl = document.getElementById('chart-highlight-val');
+    const labelEl = document.getElementById('chart-highlight-lbl');
+    const latest = series[series.length - 1];
+    if (highlightEl && labelEl) {
+      if (mode === 'aqi') {
+        highlightEl.textContent = `${latest} US AQI`;
+        labelEl.textContent = 'Índice Oficial US EPA AQI · Série horária CAMS (7 dias)';
+      } else if (mode === 'pm25') {
+        highlightEl.textContent = `${latest} µg/m³`;
+        labelEl.textContent = 'Material Particulado Fino PM2.5 · Diretriz OMS: 5.0 µg/m³';
+      } else if (mode === 'temp') {
+        highlightEl.textContent = `${latest}°C`;
+        labelEl.textContent = 'Temperatura de superfície (2m) · Série recente';
+      } else if (mode === 'humid') {
+        highlightEl.textContent = `${latest}%`;
+        labelEl.textContent = 'Umidade relativa do ar · Série recente';
+      } else {
+        highlightEl.textContent = `${latest} km`;
+        labelEl.textContent = 'Visibilidade horizontal · Série recente';
+      }
     }
 
-    const drawCanopyRiverSpine = () => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#EAECE8';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    for (let g = 1; g <= 3; g++) {
+      const y = (h / 4) * g;
       ctx.beginPath();
-      ctx.moveTo(0, height * 0.70);
-      ctx.bezierCurveTo(width * 0.35, height * 0.25, width * 0.65, height * 0.85, width, height * 0.30);
-      ctx.strokeStyle = 'rgba(46, 158, 122, 0.09)';
-      ctx.lineWidth = 48;
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
       ctx.stroke();
+    }
+    ctx.setLineDash([]);
 
-      ctx.beginPath();
-      ctx.moveTo(0, height * 0.70);
-      ctx.bezierCurveTo(width * 0.35, height * 0.25, width * 0.65, height * 0.85, width, height * 0.30);
-      ctx.strokeStyle = 'rgba(212, 236, 88, 0.16)';
-      ctx.lineWidth = 14;
-      ctx.stroke();
-    };
+    const minVal = Math.min(...series) - 1;
+    const maxVal = Math.max(...series) + 1;
+    const range = Math.max(maxVal - minVal, 1);
 
-    const loop = () => {
-      ctx.clearRect(0, 0, width, height);
-      drawCanopyRiverSpine();
+    ctx.beginPath();
+    series.forEach((val, idx) => {
+      const x = (idx / Math.max(series.length - 1, 1)) * w;
+      const y = h - 16 - ((val - minVal) / range) * (h - 32);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    const strokeMap = { aqi: '#C96D32', pm25: '#9B2226', temp: '#C96D32', humid: '#0D2C26', vis: '#162614' };
+    ctx.strokeStyle = strokeMap[mode] || '#162614';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
 
-      for (let i = 0; i < particles.length; i++) {
-        for (let j = i + 1; j < particles.length; j++) {
-          const dx = particles[i].x - particles[j].x;
-          const dy = particles[i].y - particles[j].y;
-          const d = Math.sqrt(dx * dx + dy * dy);
-          if (d < 50) {
-            ctx.beginPath();
-            ctx.strokeStyle = `rgba(91, 196, 160, ${0.16 * (1 - d / 50)})`;
-            ctx.lineWidth = 0.75;
-            ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.stroke();
-          }
-        }
-      }
-
-      particles.forEach(p => {
-        p.step();
-        p.render();
-      });
-
-      requestAnimationFrame(loop);
-    };
-    loop();
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = (mode === 'aqi' || mode === 'pm25' || mode === 'temp')
+      ? 'rgba(201, 109, 50, 0.11)'
+      : 'rgba(156, 232, 90, 0.22)';
+    ctx.fill();
   }
 
   // ============================================================
@@ -424,25 +654,52 @@ class AmazonGreenApp {
       zoomControl: true
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+    const esriDarkBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+      maxZoom: 16
+    });
+
+    const esriDarkLabels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 16,
+      pane: 'overlayPane'
+    });
+
+    const esriDarkGroup = L.layerGroup([esriDarkBase, esriDarkLabels]);
+
+    const esriStreet = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri',
       maxZoom: 19
-    }).addTo(this.map);
+    });
+
+    const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 19
+    });
+
+    // Inicia com Esri Dark Gray nativo (100% gratuito, sem API key e funciona em file://)
+    el.classList.remove('osm-dark-tiles');
+    esriDarkGroup.addTo(this.map);
+
+    L.control.layers({
+      'Mapa Escuro (Esri)': esriDarkGroup,
+      'Mapa Ruas (Esri)': esriStreet,
+      'Satélite (Esri)': esriSat
+    }, null, { position: 'topright' }).addTo(this.map);
 
     this.markersGroup = L.layerGroup().addTo(this.map);
     this.renderMapMarkers('all');
   }
 
   renderMapMarkers(filterType = 'all') {
+    this.currentMapFilter = filterType;
     if (!this.markersGroup) return;
     this.markersGroup.clearLayers();
 
     let bairros = [...BAIRROS_MANAUS];
     if (filterType === 'criticos') {
-      bairros = bairros.filter(b => b.iqa > 120);
+      bairros = bairros.filter(b => b.iqa > 70);
     } else if (filterType === 'otimos') {
-      bairros = bairros.filter(b => b.iqa <= 80);
+      bairros = bairros.filter(b => b.iqa <= 50);
     }
 
     bairros.forEach(b => {
@@ -486,7 +743,7 @@ class AmazonGreenApp {
   }
 
   filterMapMarkers(type) {
-    document.querySelectorAll('.segment-filter .seg-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('#view-cartografia .segment-filter .seg-btn').forEach(b => b.classList.remove('active'));
     const btn = document.getElementById(`map-btn-${type}`);
     if (btn) btn.classList.add('active');
     this.renderMapMarkers(type);
@@ -725,10 +982,25 @@ class AmazonGreenApp {
   // ============================================================
   // EDITORIAL MODAL
   // ============================================================
-  openBairroModal(nome) {
+  async openBairroModal(nome) {
     const b = BAIRROS_MANAUS.find(x => x.nome === nome);
     if (!b) return;
 
+    this.renderBairroModalContent(b, true);
+
+    try {
+      await atualizarBairroComOpenWeather(b);
+      this.renderBairroModalContent(b, false);
+      this.stats = getEstatisticasGerais();
+      this.renderMetricsRow();
+      this.filterBairros();
+    } catch (err) {
+      console.warn(`OpenWeatherMap fallback para ${b.nome}:`, err);
+      this.renderBairroModalContent(b, false);
+    }
+  }
+
+  renderBairroModalContent(b, isSyncing = false) {
     const overlay = document.getElementById('modal-overlay');
     const body = document.getElementById('modal-body');
     const title = document.getElementById('modal-title');
@@ -741,13 +1013,32 @@ class AmazonGreenApp {
       b.poluentes.no2,
       b.poluentes.o3,
       b.poluentes.so2,
-      b.poluentes.co * 20
+      b.poluentes.co * 20,
+      1
     );
 
+    const statusFonte = isSyncing
+      ? 'Extraindo US AQI, CAMS e OpenWeatherMap em tempo real...'
+      : (b.fonteAoVivo ? `${escapeHtml(b.fonteAoVivo)}${b.descricaoTempo ? ' · ' + escapeHtml(b.descricaoTempo) : ''}` : 'Estimativa US EPA AQI');
+
+    const pp = b.principalPoluente || { codigo: 'PM2.5', valor: b.poluentes.pm25, unidade: 'µg/m³', multiploOms: parseFloat((b.poluentes.pm25 / 5).toFixed(1)) };
+    const sub = b.subIndices || { pm25: b.iqa, pm10: 15, o3: 28, no2: 5, so2: 2, co: 3 };
+
     body.innerHTML = `
-      <div class="modal-iqa-banner" style="background: ${b.classificacaoObj.color};">
-        <div class="modal-iqa-number">${b.iqa}</div>
-        <div class="modal-iqa-status">${b.classificacao}</div>
+      <div class="modal-iqa-banner" style="background: var(--spade-forest); border-left: 6px solid ${b.classificacaoObj.color}; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+        <div>
+          <div style="font-family: var(--font-mono); font-size: 0.68rem; color: #9CE85A; letter-spacing: 0.08em; text-transform: uppercase;">US EPA AQI · ${escapeHtml(b.classificacaoObj.usLabel || b.classificacao)}</div>
+          <div style="display: flex; align-items: baseline; gap: 12px; margin-top: 4px;">
+            <span class="modal-iqa-number" style="color: ${b.classificacaoObj.color};">${b.iqa}</span>
+            <span class="modal-iqa-status" style="color: #FFFFFF;">${b.classificacao}</span>
+          </div>
+          <div style="font-size: 0.72rem; margin-top: 8px; color: #A4B29F; font-family: var(--font-mono);">${statusFonte}</div>
+        </div>
+        <div style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); padding: 12px 16px; border-radius: 4px; font-family: var(--font-mono);">
+          <div style="font-size: 0.64rem; color: #A4B29F;">PRINCIPAL POLUENTE</div>
+          <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; margin-top: 2px;">${pp.codigo} · ${pp.valor} ${pp.unidade}</div>
+          <div style="font-size: 0.66rem; color: #9CE85A; margin-top: 4px;">${pp.multiploOms}× limite anual OMS · EAQI ${b.europeanAqi ?? '--'}</div>
+        </div>
       </div>
 
       <div class="modal-spec-grid">
@@ -764,27 +1055,27 @@ class AmazonGreenApp {
           <div class="spec-val">${b.coberturaVegetal}%</div>
         </div>
         <div class="spec-cell">
-          <div class="spec-lbl">Área Territorial</div>
-          <div class="spec-val">${b.areaKm2} km²</div>
+          <div class="spec-lbl">Aerossol / Fumaça (AOD)</div>
+          <div class="spec-val">${b.poluentes.aod ?? '0.45'}</div>
         </div>
         <div class="spec-cell">
-          <div class="spec-lbl">População</div>
-          <div class="spec-val">${this.formatNumber(b.populacao)}</div>
+          <div class="spec-lbl">Índice UV</div>
+          <div class="spec-val">${b.poluentes.uvIndex ?? '2.1'}</div>
         </div>
         <div class="spec-cell">
-          <div class="spec-lbl">Uso do Solo</div>
-          <div class="spec-val" style="font-size: 1rem; text-transform: capitalize;">${b.tipo}</div>
+          <div class="spec-lbl">Gases Traço (NO / NH₃)</div>
+          <div class="spec-val" style="font-size: 0.95rem;">${b.poluentes.no ?? 0.04} / ${b.poluentes.nh3 ?? 0.03} µg/m³</div>
         </div>
       </div>
 
       <div class="pollutants-deck">
-        <div class="pollutants-title">Concentração de Poluentes Atmosféricos</div>
-        ${this.renderPollutantLine('PM2.5', b.poluentes.pm25, maxPol, 'µg/m³')}
-        ${this.renderPollutantLine('PM10', b.poluentes.pm10, maxPol, 'µg/m³')}
-        ${this.renderPollutantLine('CO', b.poluentes.co * 20, maxPol, 'ppm', b.poluentes.co)}
-        ${this.renderPollutantLine('NO₂', b.poluentes.no2, maxPol, 'µg/m³')}
-        ${this.renderPollutantLine('O₃', b.poluentes.o3, maxPol, 'µg/m³')}
-        ${this.renderPollutantLine('SO₂', b.poluentes.so2, maxPol, 'µg/m³')}
+        <div class="pollutants-title">Concentração &amp; Sub-Índices Individuais US AQI</div>
+        ${this.renderPollutantLine(`PM2.5 (AQI ${sub.pm25})`, sub.pm25, 150, 'µg/m³', b.poluentes.pm25)}
+        ${this.renderPollutantLine(`PM10 (AQI ${sub.pm10})`, sub.pm10, 150, 'µg/m³', b.poluentes.pm10)}
+        ${this.renderPollutantLine(`O₃ (AQI ${sub.o3})`, sub.o3, 150, 'µg/m³', b.poluentes.o3)}
+        ${this.renderPollutantLine(`NO₂ (AQI ${sub.no2})`, sub.no2, 150, 'µg/m³', b.poluentes.no2)}
+        ${this.renderPollutantLine(`SO₂ (AQI ${sub.so2})`, sub.so2, 150, 'µg/m³', b.poluentes.so2)}
+        ${this.renderPollutantLine(`CO (AQI ${sub.co})`, sub.co, 150, 'µg/m³', b.poluentes.coUg ?? Math.round(b.poluentes.co * 1145))}
       </div>
 
       <div class="modal-silvi-card">

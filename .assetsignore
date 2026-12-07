@@ -1,0 +1,10 @@
+.env
+.env.*
+.git
+.gitignore
+.gitattributes
+server.js
+package.json
+deploy-github.ps1
+deploy-github.bat
+README.md

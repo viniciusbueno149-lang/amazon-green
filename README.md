@@ -1,63 +1,74 @@
-# 🌿 Amazon Green — Monitoramento Ambiental de Manaus
+# Amazon Green' — Monitoramento Ambiental & Silvicultura de Manaus
 
-> **Plataforma de vigilância atmosférica, microclima equatorial e silvicultura urbana corretiva para os 63 bairros de Manaus, Amazonas.**
+> **Plataforma de vigilância atmosférica (US EPA AQI), microclima equatorial e silvicultura urbana corretiva para os 63 bairros oficiais de Manaus, Amazonas.**
 
-Inspirado na estética editorial e científica do template **Dantora** (GetLayers), o **Amazon Green** combina telemetria meteorológica contínua em tempo real, cartografia geoespacial gratuita e modelos de cálculo de recomposição de biomassa para regeneração da qualidade do ar.
-
----
-
-## 🚀 Funcionalidades Principais
-
-- **63 Bairros de Manaus Georreferenciados**: Coordenadas reais de latitude e longitude cobrindo as 6 zonas da cidade (Norte, Sul, Leste, Oeste, Centro-Sul e Centro-Oeste).
-- **Cálculo de Qualidade do Ar (IQA)**: Diagnóstico em 6 patamares: *Excelente, Ótima, Boa, Regular, Ruim e Péssima*.
-- **Estimativa Silvicultural de Mudas**: Equação baseada no déficit entre o IQA medido e o patamar Excelente, considerando área territorial e taxa de absorção de CO₂ (22 kg/ano por árvore madura).
-- **Cartografia 100% Gratuita**: Mapa interativo com **Leaflet.js** e o tileLayer público **CartoDB Dark Matter** (`dark_all`), sem necessidade de chaves de API, cobranças ou billing.
-- **Telemetria Meteorológica em Tempo Real (Open-Meteo API)**:
-  - Temperatura de superfície (2m)
-  - Camada limite sobre o dossel florestal (80m) para medição de inversão térmica
-  - Umidade relativa do ar (%)
-  - Visibilidade atmosférica (km)
-  - Série temporal histórica dos últimos 7 dias (`past_days=7`)
-- **8 Espécies Nativas da Amazônia**: Recomendações adaptadas para arborização urbana (*Castanheira, Seringueira, Açaizeiro, Mogno Brasileiro, Andiroba, Sumaúma, Ipê-amarelo e Pau-rosa*).
+Com interface cartográfica de precisão inspirada no **Spade** e motor 3D próprio de **Árvore Digital Fatiada**, o **Amazon Green** cruza dados meteorológicos e de poluição em tempo real com modelos de recomposição florestal usando espécies nativas da Amazônia.
 
 ---
 
-## 📁 Estrutura de Arquivos
+## Principais Funcionalidades
 
-```
+- **63 Bairros Oficiais de Manaus Georreferenciados**: Coordenadas exatas (`lat`, `lon`) distribuídas nas 6 zonas oficiais (Norte, Leste, Sul, Centro-Sul, Centro-Oeste e Oeste) com sincronização em lote em tempo real.
+- **Árvore Digital 3D Fatiada (`tree3d.js`)**: Renderização topográfica/CAD 3D interativa de uma Sumaúma amazônica em 60fps reagindo ao cursor e à rolagem.
+- **Extração Profunda US EPA AQI (Padrão 2024)**:
+  - Fusão da **Open-Meteo CAMS Air Quality API** + **OpenWeatherMap** (via proxy seguro `.env` em `server.js` ou consulta direta no navegador em hospedagens estáticas como GitHub Pages e Cloudflare).
+  - Cálculo oficial de sub-índices individuais (`PM2.5`, `PM10`, `O₃`, `NO₂`, `SO₂`, `CO`), `EAQI Europeu`, gases traço (`NO`, `NH₃`), Profundidade Óptica de Aerossóis/Fumaça (`AOD`), `Índice UV`, detecção do **Principal Poluente** e múltiplo da diretriz anual da **OMS**.
+- **Cartografia 100% Gratuita (Sem API Key)**: Mapa interativo com **Leaflet.js** e camadas **Esri ArcGIS** (*Mapa Escuro*, *Ruas* e *Satélite*).
+- **Cálculo Silvicultural**: Estimativa de mudas necessárias por bairro (absorção média de 22 kg CO₂/ano por árvore adulta) e recomendação de 8 espécies nativas amazônicas.
+
+---
+
+## Estrutura do Projeto
+
+```text
 amazon-green/
-├── index.html           # Estrutura editorial, navegação em cápsula e seções
-├── styles.css           # Design system Dantora (Paleta névoa, verde floresta e lime elétrico)
-├── app.js               # Lógica de renderização, mapa Leaflet e telemetria Open-Meteo
-├── data.js              # Base dos 63 bairros com geolocalização e conexão com Open-Meteo
-├── deploy-github.ps1    # Script PowerShell para publicar no GitHub com 1 comando
-├── deploy-github.bat    # Script Batch para Windows
-└── README.md            # Documentação completa
+├── index.html           # Interface principal, Hero 3D, Scanner, Mapa e Modais
+├── styles.css           # Design system cartográfico, transições e responsividade
+├── app.js               # Controlador da aplicação, gráficos 7D, mapa e telemetria
+├── tree3d.js            # Motor 3D da Árvore Digital fatiada e animações de scroll
+├── data.js              # Base dos 63 bairros oficiais, motor US EPA AQI e APIs
+├── server.js            # Servidor HTTP local (porta 8080) e proxy seguro (.env)
+├── package.json         # Manifesto Node.js e scripts de execução
+├── .env.example         # Modelo de variáveis de ambiente locais
+├── deploy-github.ps1    # Script PowerShell para sincronizar e atualizar no GitHub
+├── deploy-github.bat    # Atalho Windows para atualizar no GitHub
+└── README.md            # Documentação do projeto
 ```
 
 ---
 
-## 💻 Como Publicar no GitHub pelo Terminal
+## Como Rodar Localmente
 
-### Opção 1: Via Script Automatizado (Mais Rápido)
+```powershell
+node server.js
+```
+Acesse em seguida: **http://localhost:8080**
 
-No PowerShell, na pasta do projeto:
+---
+
+## Como Atualizar no GitHub
+
+Execute o script automatizado (ele sincroniza eventuais alterações remotas com `git pull --rebase` antes de enviar):
+
 ```powershell
 .\deploy-github.ps1
 ```
-O script solicitará a URL do seu repositório no GitHub (ex: `https://github.com/SEU_USUARIO/amazon-green.git`) e fará o envio automaticamente!
+
+Ou diretamente via Git no terminal:
+
+```powershell
+git add .
+git commit -m "feat: update Amazon Green"
+git pull --rebase origin main
+git push -u origin main
+```
 
 ---
 
-## 🛠️ Tecnologias Utilizadas
+## Tecnologias Utilizadas
 
-- **HTML5 & CSS3 Moderno** (Variáveis CSS, CSS Grid, Flexbox, Glassmorphism)
-- **Vanilla JavaScript (ES6+)**
-- **Leaflet.js (v1.9.4)**
-- **CartoDB Dark Matter Basemap**
-- **Open-Meteo Weather API**
-- **Google Fonts (Plus Jakarta Sans & JetBrains Mono)**
-
----
-
-*Desenvolvido para preservação, vigilância climática e regeneração sustentável de Manaus, Amazonas.*
+- **HTML5 & CSS3** (Custom Properties, CSS Grid, Clip-Path Architecture)
+- **Vanilla JavaScript (ES6+) & HTML5 Canvas 3D**
+- **Leaflet.js (v1.9.4) + Esri ArcGIS Basemaps**
+- **Open-Meteo CAMS Air Quality & Forecast API + OpenWeatherMap API**
+- **Google Fonts (`Plus Jakarta Sans` & `JetBrains Mono`)**
