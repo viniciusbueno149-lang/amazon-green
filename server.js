@@ -30,6 +30,17 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+// Mirrors Cloudflare Pages _headers for localhost parity (omits HSTS and upgrade-insecure-requests on HTTP)
+const LOCAL_SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://server.arcgisonline.com https://unpkg.com; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://server.arcgisonline.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'geolocation=(), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
 function fetchJsonHttps(url) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, { timeout: 6000 }, (res) => {
@@ -139,11 +150,15 @@ const server = http.createServer(async (req, res) => {
     return res.end('Bad Request');
   }
 
-  const relReq = safePathname === '/' ? 'index.html' : safePathname.replace(/^\/+/, '');
+  let relReq = safePathname === '/' ? 'index.html' : safePathname.replace(/^\/+/, '');
+  if (safePathname === '/privacidade' || safePathname === '/politica-de-privacidade') {
+    relReq = 'privacidade.html';
+  }
   const filePath = path.resolve(ROOT, relReq);
   const rel = path.relative(ROOT, filePath);
+  const baseName = path.basename(filePath);
 
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some(p => p.startsWith('.'))) {
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some(p => p.startsWith('.')) || baseName === '_headers' || baseName === '_redirects') {
     res.writeHead(403);
     return res.end('Forbidden');
   }
@@ -154,7 +169,10 @@ const server = http.createServer(async (req, res) => {
       return res.end('Not Found');
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      ...LOCAL_SECURITY_HEADERS,
+    });
     res.end(content);
   });
 });

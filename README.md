@@ -23,11 +23,14 @@ Com interface cartográfica de precisão inspirada no **Spade** e motor 3D próp
 ```text
 amazon-green/
 ├── index.html           # Interface principal, Hero 3D, Scanner, Mapa e Modais
+├── privacidade.html     # Política de Privacidade (LGPD), Segurança HTTP e Termos de Uso
 ├── styles.css           # Design system cartográfico, transições e responsividade
 ├── app.js               # Controlador da aplicação, gráficos 7D, mapa e telemetria
 ├── tree3d.js            # Motor 3D da Árvore Digital fatiada e animações de scroll
 ├── data.js              # Base dos 63 bairros oficiais, motor US EPA AQI e APIs
 ├── server.js            # Servidor HTTP local (porta 8080) e proxy seguro (.env)
+├── _headers             # Política de Segurança HTTP do Cloudflare Pages (CSP, HSTS, etc.)
+├── _redirects           # Rotas limpas (/privacidade e /politica-de-privacidade)
 ├── package.json         # Manifesto Node.js e scripts de execução
 ├── .env.example         # Modelo de variáveis de ambiente locais
 ├── deploy-github.ps1    # Script PowerShell para sincronizar e atualizar no GitHub
@@ -62,6 +65,14 @@ git commit -m "feat: update Amazon Green"
 git pull --rebase origin main
 git push -u origin main
 ```
+
+---
+
+## Segurança & Cloudflare Pages (`amazongreen.com`)
+
+- **`_headers`**: Aplica automaticamente `Content-Security-Policy` estrita, `Strict-Transport-Security` (HSTS 1 ano), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` (bloqueio de geolocalização/câmera/microfone), `Cross-Origin-Opener-Policy` e `Cross-Origin-Resource-Policy`, além de `Cache-Control` adequado para HTML, CSS e JS.
+- **`_redirects`**: Disponibiliza rotas limpas `/privacidade` e `/politica-de-privacidade` para `privacidade.html` (conformidade LGPD — Lei nº 13.709/2018).
+- **SSL/TLS no Cloudflare**: Assim que os nameservers do domínio `amazongreen.com` finalizarem a propagação no painel da Cloudflare, configure **SSL/TLS → Overview → Full (strict)** e ative **Always Use HTTPS**.
 
 ---
 
